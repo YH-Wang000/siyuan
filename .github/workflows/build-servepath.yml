@@ -39,9 +39,16 @@ jobs:
 
       - name: Smoke test container
         run: |
-          docker run --rm "$IMAGE:$VERSION" /opt/siyuan/kernel serve --help 2>&1 | grep -q 'servePath' \
+          # 镜像 ENTRYPOINT 是 entrypoint.sh，会重排参数，必须覆盖掉才能直接调内核
+          OUT=$(docker run --rm --entrypoint /opt/siyuan/kernel "$IMAGE:$VERSION" serve --help 2>&1)
+          echo "$OUT" | head -30
+          echo "$OUT" | grep -q -- '--servePath' \
             && echo '✅ --servePath 已存在于内核' \
             || (echo '❌ 内核未包含 --servePath' && exit 1)
+          # 确认重写逻辑也被编进二进制
+          docker run --rm --entrypoint sh "$IMAGE:$VERSION" -c "strings /opt/siyuan/kernel | grep -q servePath" \
+            && echo '✅ 二进制含 servePath 符号' \
+            || (echo '❌ 二进制缺 servePath 符号' && exit 1)
 
       - name: Export image tarball
         run: |
