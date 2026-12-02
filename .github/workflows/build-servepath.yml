@@ -1,0 +1,116 @@
+name: Build patched SiYuan image
+
+on:
+  push:
+    branches: [feat/serve-path]
+    paths:
+      - 'kernel/**'
+      - 'Dockerfile.servepath'
+      - '.github/workflows/build-servepath.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v3.8.6-servepath.1)'
+        required: false
+        default: 'v3.8.6-servepath.1'
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  IMAGE: siyuan-servepath
+  VERSION: 3.8.6-servepath.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show kernel patch diff summary
+        run: |
+          echo '构建产物将包含以下改动：'
+          grep -n 'servePath\|ServePath\|serveStage\|applyServePath' kernel/server/serve.go | head -20
+
+      - name: Build image
+        run: |
+          docker build -f Dockerfile.servepath -t "$IMAGE:$VERSION" .
+
+      - name: Smoke test container
+        run: |
+          docker run --rm "$IMAGE:$VERSION" /opt/siyuan/kernel serve --help 2>&1 | grep -q 'servePath' \
+            && echo '✅ --servePath 已存在于内核' \
+            || (echo '❌ 内核未包含 --servePath' && exit 1)
+
+      - name: Export image tarball
+        run: |
+          docker save "$IMAGE:$VERSION" | gzip -9 > "$IMAGE-$VERSION.tar.gz"
+          ls -lh "$IMAGE-$VERSION.tar.gz"
+          sha256sum "$IMAGE-$VERSION.tar.gz" | tee sha256.txt
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: siyuan-servepath-image
+          path: |
+            siyuan-servepath-*.tar.gz
+            sha256.txt
+          retention-days: 14
+
+      - name: Push to GitHub Container Registry
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag "$IMAGE:$VERSION" "ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          docker push "ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feat/serve-path'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || 'v3.8.6-servepath.1' }}
+          name: 'SiYuan 3.8.6 + 子路径部署补丁'
+          body: |
+            ## 子路径部署补丁版 SiYuan
+
+            在官方 `v3.8.6` 基础上重新编译内核，加入反向代理子路径支持。
+
+            ### 新增能力
+            
+            - 内核启动参数 `--servePath=/siyuan`（或环境变量 `SIYUAN_SERVE_PATH`）
+            - `/stage` 下的 js/css/html 在服务时自动注入前缀（`/api/`、`/stage/`、`/assets/`、`/ws` 等）
+            - 根路径 302 跳转带上前缀
+
+            ### 使用
+
+            ```bash
+            docker load -i siyuan-servepath-3.8.6-servepath.1.tar.gz
+            docker run -d --name siyuan \
+              -v /path/workspace:/siyuan/workspace \
+              -e SIYUAN_SERVE_PATH=/siyuan \
+              -e SIYUAN_ACCESS_AUTH_CODE_BYPASS=true \
+              siyuan-servepath:3.8.6-servepath.1 serve
+            ```
+
+            nginx 侧剥掉 `/siyuan/` 前缀即可：
+
+            ```nginx
+            location /siyuan/ {
+                proxy_pass http://siyuan:6806/;
+                proxy_http_version 1.1;
+                proxy_set_header Host $host;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection "upgrade";
+                proxy_buffering off;
+            }
+            ```
+
+            ### 说明
+            - 前端产物未改动，直接复用官方镜像的 `stage/`
+            - 二进制资源（字体/图片/wasm）原样输出，不影响缓存与 Range 语义
+            - 仅重构内核，AGPL-3.0 许可，与上游一致
+          files: |
+            siyuan-servepath-*.tar.gz
+            sha256.txt
+          draft: false
+          prerelease: false

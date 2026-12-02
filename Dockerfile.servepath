@@ -1,0 +1,23 @@
+# 思源内核子路径补丁版镜像
+# 仅重新编译 kernel，前端产物（stage/appearance/guide）复用官方镜像，避免构建整个 app。
+FROM golang:1.26-alpine AS go-build
+
+RUN apk add --no-cache gcc musl-dev
+ENV GO111MODULE=on \
+    CGO_ENABLED=1
+
+WORKDIR /kernel
+COPY kernel/go.mod kernel/go.sum ./
+RUN go mod download
+
+COPY kernel/ ./
+RUN go build -tags "fts5 sqlcipher" -ldflags "-s -w"
+
+FROM b3log/siyuan:v3.8.6
+
+LABEL org.opencontainers.image.title="siyuan-servepath" \
+      org.opencontainers.image.description="SiYuan kernel patched to support reverse-proxy sub-path deployment (--servePath / SIYUAN_SERVE_PATH)" \
+      org.opencontainers.image.source="https://github.com/YH-Wang000/siyuan" \
+      org.opencontainers.image.version="3.8.6-servepath.1"
+
+COPY --from=go-build /kernel/kernel /opt/siyuan/kernel
