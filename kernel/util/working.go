@@ -84,6 +84,23 @@ var (
 // "empty" means the parameter is not set or set to an empty string.
 // It returns a pointer to string, to be a drop-in replacement for
 // the commandline parameter itself.
+// ServePath 是反向代理暴露的子路径前缀（如 "/siyuan"），空字符串表示直接挂在根路径。
+// 由 --servePath / SIYUAN_SERVE_PATH 设置，供 server 层在渲染静态资源时拼接前缀。
+var ServePath string
+
+// NormalizeServePath 把用户输入归一化为 "/xxx" 形式：补前导斜杠、去掉尾部斜杠。
+// "" / "/" 都归一化为 ""（根路径）。
+func NormalizeServePath(p string) string {
+	p = strings.TrimSpace(p)
+	if "" == p || "/" == p {
+		return ""
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return strings.TrimRight(p, "/")
+}
+
 func coalesceToEnvVar(fromCLI *string, envVarName string) *string {
 	if fromCLI == nil || "" == *fromCLI {
 		return new(os.Getenv(envVarName))
@@ -130,13 +147,18 @@ func Boot() {
 	mode := flag.String("mode", "prod", "dev/prod")
 	enablePprof := flag.Bool("enable-pprof", false, "enable unauthenticated /debug/pprof/ endpoints (dev only, never on a network-exposed instance)")
 	safeMode := flag.Bool("safe-mode", false, "boot in safe mode")
+	servePath := flag.String("servePath", "", "sub-path prefix when served behind a reverse proxy, e.g. /siyuan")
 	flag.Parse()
 
-	BootWithFlags(*workspacePath, *wdPath, *port, *readOnly, *accessAuthCode, *lang, *mode, *ssl, *attachUI, *safeMode, *enablePprof)
+	BootWithFlags(*workspacePath, *wdPath, *port, *readOnly, *accessAuthCode, *lang, *mode, *ssl, *attachUI, *safeMode, *enablePprof, *servePath)
 }
 
 // BootWithFlags 接收已解析好的启动参数，完成环境变量回退、全局变量赋值、工作空间初始化与加锁等启动收尾工作。Boot()（标准库 flag 解析）和 serve 子命令（cobra 解析）都走这个统一入口。
-func BootWithFlags(workspacePath, wdPath, port, readOnly, accessAuthCode, lang, mode string, ssl, attachUI, safeMode, enablePprof bool) {
+func BootWithFlags(workspacePath, wdPath, port, readOnly, accessAuthCode, lang, mode string, ssl, attachUI, safeMode, enablePprof bool, servePath ...string) {
+	servePathArg := ""
+	if 0 < len(servePath) {
+		servePathArg = servePath[0]
+	}
 	SafeMode = safeMode
 	EnablePprof = enablePprof
 	// Fallback to env vars if commandline args are not set
@@ -156,6 +178,11 @@ func BootWithFlags(workspacePath, wdPath, port, readOnly, accessAuthCode, lang, 
 	AccessAuthCode = accessAuthCode
 	AccessAuthCode = RemoveInvalid(AccessAuthCode)
 	AccessAuthCode = strings.TrimSpace(AccessAuthCode)
+
+	// 反向代理子路径前缀：允许通过 --servePath 或 SIYUAN_SERVE_PATH 指定。
+	// 归一化为「以 / 开头、不以 / 结尾」的形式，空值表示根路径部署。
+	servePathArg = *coalesceToEnvVar(&servePathArg, "SIYUAN_SERVE_PATH")
+	ServePath = NormalizeServePath(servePathArg)
 	Container = ContainerStd
 	if RunInContainer {
 		Container = ContainerDocker

@@ -41,6 +41,7 @@ var (
 	serveAttachUI       bool
 	serveSafeMode       bool
 	serveEnablePprof    bool
+	servePath           string
 )
 
 var serveCmd = &cobra.Command{
@@ -61,7 +62,7 @@ var serveCmd = &cobra.Command{
 		// --workspace 优先取 serve 自己的（rootCmd 的 persistent flag），兜底环境变量与默认值交给 util.BootWithFlags 内部处理（与原 Boot() 行为一致）。
 		ws := workspacePath
 
-		util.BootWithFlags(ws, serveWdPath, servePort, serveReadOnly, serveAccessAuthCode, serveLang, serveMode, serveSSL, serveAttachUI, serveSafeMode, serveEnablePprof)
+		util.BootWithFlags(ws, serveWdPath, servePort, serveReadOnly, serveAccessAuthCode, serveLang, serveMode, serveSSL, serveAttachUI, serveSafeMode, serveEnablePprof, servePath)
 
 		model.InitJwtKey()
 		model.InitConf()
@@ -110,6 +111,7 @@ func init() {
 	serveCmd.Flags().BoolVar(&serveAttachUI, "attach-ui", false, "attach kernel lifecycle to desktop UI process (used by Electron)")
 	serveCmd.Flags().BoolVar(&serveSafeMode, "safe-mode", false, "boot in safe mode")
 	serveCmd.Flags().BoolVar(&serveEnablePprof, "enable-pprof", false, "register unauthenticated /debug/pprof/ endpoints exposing process memory dumps (dev only, never enable on a network-exposed instance)")
+	serveCmd.Flags().StringVar(&servePath, "servePath", "", "sub-path prefix when served behind a reverse proxy, e.g. /siyuan (env: SIYUAN_SERVE_PATH)")
 
 	rootCmd.AddCommand(serveCmd)
 }

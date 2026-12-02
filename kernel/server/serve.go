@@ -755,34 +755,34 @@ func serveAppearance(ginServer *gin.Engine) {
 		if nil == desktopCookieErr {
 			if "true" == siyuanDesktopMode.Value {
 				if strings.Contains(userAgentHeader, "Electron") {
-					location.Path = "/stage/build/app/"
+					location.Path = util.ServePath + "/stage/build/app/"
 				} else {
-					location.Path = "/stage/build/desktop/"
+					location.Path = util.ServePath + "/stage/build/desktop/"
 				}
 				c.Redirect(302, location.String())
 				return
 			} else if "false" == siyuanDesktopMode.Value {
-				location.Path = "/stage/build/mobile/"
+				location.Path = util.ServePath + "/stage/build/mobile/"
 				c.Redirect(302, location.String())
 				return
 			}
 		}
 
 		if strings.Contains(userAgentHeader, "Electron") {
-			location.Path = "/stage/build/app/"
+			location.Path = util.ServePath + "/stage/build/app/"
 		} else if strings.Contains(userAgentHeader, "Pad") ||
 			(strings.ContainsAny(userAgentHeader, "Android") && !strings.Contains(userAgentHeader, "Mobile")) {
 			// Improve detecting Pad device, treat it as desktop device https://github.com/siyuan-note/siyuan/issues/8435 https://github.com/siyuan-note/siyuan/issues/8497
-			location.Path = "/stage/build/desktop/"
+			location.Path = util.ServePath + "/stage/build/desktop/"
 		} else {
 			if idx := strings.Index(userAgentHeader, "Mozilla/"); 0 < idx {
 				userAgentHeader = userAgentHeader[idx:]
 			}
 			ua := useragent.New(userAgentHeader)
 			if ua.Mobile() {
-				location.Path = "/stage/build/mobile/"
+				location.Path = util.ServePath + "/stage/build/mobile/"
 			} else {
-				location.Path = "/stage/build/desktop/"
+				location.Path = util.ServePath + "/stage/build/desktop/"
 			}
 		}
 
@@ -863,7 +863,98 @@ func serveAppearance(ginServer *gin.Engine) {
 		c.File(filePath)
 	})
 
-	siyuan.Static("/stage", filepath.Join(util.WorkingDir, "stage"))
+	serveStage(siyuan)
+}
+
+// serveStage 伺服前端构建产物 /stage/*。
+//
+// 当归一化后的 util.ServePath 非空时（反向代理子路径部署，如 /siyuan），
+// 需要对文本类产物（js/css/html）做路径前缀重写：前端里 /api/、/stage/ 等都是
+// 以根路径书写的绝对路径，直接挂在子路径下会请求到错误的位置。
+// 二进制资源（字体/图片/wasm）原样输出，避免破坏 Range 与缓存语义。
+func serveStage(g *gin.RouterGroup) {
+	root := filepath.Join(util.WorkingDir, "stage")
+	handler := func(c *gin.Context) {
+		rel := strings.TrimPrefix(c.Param("filepath"), "/")
+		if "" == rel {
+			rel = "index.html"
+		}
+
+		full := filepath.Join(root, rel)
+		cleanRoot := filepath.Clean(root) + string(os.PathSeparator)
+		if !strings.HasPrefix(filepath.Clean(full), cleanRoot) && filepath.Clean(full) != filepath.Clean(root) {
+			c.Status(http.StatusForbidden)
+			return
+		}
+
+		if st, err := os.Stat(full); nil == err && st.IsDir() {
+			if !strings.HasSuffix(c.Request.URL.Path, "/") {
+				c.Redirect(http.StatusMovedPermanently, c.Request.URL.Path+"/")
+				return
+			}
+			full = filepath.Join(full, "index.html")
+		}
+
+		ext := strings.ToLower(filepath.Ext(full))
+		switch ext {
+		case ".js", ".mjs", ".css", ".html", ".htm":
+			if "" == util.ServePath {
+				c.File(full)
+				return
+			}
+			data, err := os.ReadFile(full)
+			if nil != err {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			if ct := mime.TypeByExtension(ext); "" != ct {
+				c.Header("Content-Type", ct)
+			}
+			c.Header("X-Content-Type-Options", "nosniff")
+			c.Header("Cache-Control", "private, max-age=31536000, immutable")
+			c.Status(http.StatusOK)
+			_, _ = c.Writer.Write(applyServePath(data))
+		default:
+			c.File(full)
+		}
+	}
+	g.GET("/stage/*filepath", handler)
+	g.HEAD("/stage/*filepath", handler)
+}
+
+// servePathRewriteTargets 是前端里以根路径书写的绝对路径前缀。
+// 仅作用于 /stage 下的文本产物，不触碰 API 响应与用户数据。
+var servePathRewriteTargets = []string{
+	"/api/",
+	"/stage/",
+	"/assets/",
+	"/widgets/",
+	"/emojis/",
+	"/templates/",
+	"/storage/",
+	"/content/",
+	"/appearance/",
+	"/plugins/",
+	"/export/",
+	"/ws/",
+	"/manifest.webmanifest",
+}
+
+// applyServePath 把前端产物中的绝对路径改写为带子路径前缀的形式。
+func applyServePath(data []byte) []byte {
+	prefix := util.ServePath
+	if "" == prefix || 0 == len(data) {
+		return data
+	}
+
+	s := string(data)
+	for _, t := range servePathRewriteTargets {
+		s = strings.ReplaceAll(s, "\""+t, "\""+prefix+t)
+		s = strings.ReplaceAll(s, "'"+t, "'"+prefix+t)
+	}
+	// WebSocket 地址由前端运行时拼接：`${window.location.protocol}//${window.location.host}/ws`
+	s = strings.ReplaceAll(s, "host}/ws", "host}"+prefix+"/ws")
+	return []byte(s)
 }
 
 func serveCheckAuth(ginServer *gin.Engine) {
