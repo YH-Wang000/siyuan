@@ -966,6 +966,15 @@ func applyServePath(data []byte) []byte {
 	}
 	// WebSocket 地址由前端运行时拼接：`${window.location.protocol}//${window.location.host}/ws`
 	s = strings.ReplaceAll(s, "host}/ws", "host}"+prefix+"/ws")
+
+	// Service Worker 在子路径部署下不可用：
+	//   1. 前端注册时显式传 scope:"/"，超出脚本所在目录允许的最大 scope（/siyuan/）；
+	//   2. service-worker.js 内部还硬编码了 /stage、/appearance、/boot-appearance-assets 等根路径缓存键。
+	// SW 只承担启动资源缓存（纯优化），此处直接让注册失败（由前端 catch 静默处理），
+	// 避免 scope 报错与缓存键错位整类问题。
+	s = strings.ReplaceAll(s, "navigator.serviceWorker.register(",
+		"(void 0,function(){return Promise.reject(new Error(\"service worker disabled under subpath\"))})(")
+
 	return []byte(s)
 }
 
