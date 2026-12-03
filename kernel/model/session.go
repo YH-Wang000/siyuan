@@ -374,7 +374,13 @@ func CheckAuth(c *gin.Context) {
 
 			location := url.URL{}
 			queryParams := url.Values{}
-			queryParams.Set("to", c.Request.URL.String())
+			// 子路径部署时，内核看到的请求路径已被反向代理剥掉了前缀，
+			// 若直接回填，登录成功后会跳到站点根而不是 /siyuan/，这里补回前缀。
+			toPath := c.Request.URL.String()
+			if "" != util.ServePath && !strings.HasPrefix(toPath, util.ServePath) {
+				toPath = util.ServePath + toPath
+			}
+			queryParams.Set("to", toPath)
 			location.RawQuery = queryParams.Encode()
 			location.Path = "/check-auth"
 
