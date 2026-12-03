@@ -949,8 +949,11 @@ func applyServePath(data []byte) []byte {
 
 	s := string(data)
 	for _, t := range servePathRewriteTargets {
+		// 前端以三种引号书写绝对路径：双引号（绝大多数）、单引号（少量）、
+		// 反引号模板字符串（少但关键，例如 /appearance/langs/<lang>.json）
 		s = strings.ReplaceAll(s, "\""+t, "\""+prefix+t)
 		s = strings.ReplaceAll(s, "'"+t, "'"+prefix+t)
+		s = strings.ReplaceAll(s, "\x60"+t, "\x60"+prefix+t)
 	}
 	// WebSocket 地址由前端运行时拼接：`${window.location.protocol}//${window.location.host}/ws`
 	s = strings.ReplaceAll(s, "host}/ws", "host}"+prefix+"/ws")
