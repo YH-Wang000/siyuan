@@ -574,9 +574,11 @@ func validatePublicOIDCRedirectURL(redirectURL string) (string, error) {
 		return "", errors.New("A public HTTPS OIDC redirect URL is required for remote access")
 	}
 	parsed, err := url.Parse(redirectURL)
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.Path != "/api/system/oidc/callback" ||
+	// 子路径部署（util.ServePath 非空）时，回调路径需要带上该前缀。
+	expectedPath := util.ServePath + "/api/system/oidc/callback"
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" || parsed.Path != expectedPath ||
 		parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", errors.New("OIDC redirect URL must end with /api/system/oidc/callback")
+		return "", errors.New("OIDC redirect URL must end with " + expectedPath)
 	}
 	if parsed.Scheme != "https" {
 		return "", errors.New("Public OIDC redirect URL must use HTTPS")

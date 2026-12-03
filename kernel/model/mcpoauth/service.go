@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/siyuan-note/siyuan/kernel/apicontract"
+	"github.com/siyuan-note/siyuan/kernel/util"
 )
 
 const AccessPrefix = "sy-mcp-a."
@@ -167,7 +168,11 @@ func validateConfig(config apicontract.MCPOAuthConfig) error {
 		return nil
 	}
 	u, err := url.Parse(config.PublicURL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.ForceQuery || strings.ContainsAny(config.PublicURL, "?#*") {
+	// 子路径部署时（util.ServePath 非空），公开地址允许且仅允许带该前缀路径。
+	expectedPath := util.ServePath
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		u.Path != expectedPath || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.ForceQuery ||
+		strings.ContainsAny(config.PublicURL, "?#*") {
 		return ErrInvalid
 	}
 	return nil
