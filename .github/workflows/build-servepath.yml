@@ -6,6 +6,7 @@ on:
     paths:
       - 'kernel/**'
       - 'Dockerfile.servepath'
+      - 'SERVEPATH.md'
       - '.github/workflows/build-servepath.yml'
   workflow_dispatch:
     inputs:
@@ -78,44 +79,70 @@ jobs:
           tag_name: ${{ github.event.inputs.release_tag || 'v3.8.6-servepath.1' }}
           name: 'SiYuan 3.8.6 + 子路径部署补丁'
           body: |
-            ## 子路径部署补丁版 SiYuan
+            ## 子路径部署补丁版 SiYuan 3.8.6
 
-            在官方 `v3.8.6` 基础上重新编译内核，加入反向代理子路径支持。
+            在官方 `v3.8.6` 基础上重新编译内核，恢复反向代理子路径支持。
 
             ### 新增能力
-            
-            - 内核启动参数 `--servePath=/siyuan`（或环境变量 `SIYUAN_SERVE_PATH`）
-            - `/stage` 下的 js/css/html 在服务时自动注入前缀（`/api/`、`/stage/`、`/assets/`、`/ws` 等）
-            - 根路径 302 跳转带上前缀
+
+            - 启动参数 `--servePath=/siyuan`（或环境变量 `SIYUAN_SERVE_PATH`）
+            - `/stage` 下的 js/css/html 在服务时注入前缀：双引号、单引号、**反引号模板字符串**三种写法都覆盖
+            - WebSocket 地址同步加前缀
+            - 根路径 302 带前缀
+            - 二进制资源（字体/图片/wasm）原样输出，保持 Range 与缓存语义
+
+            ### 三件必须注意的事
+
+            **1. 必须显式传 `serve` 子命令**
+
+            官方镜像默认 `CMD ["/opt/siyuan/kernel","serve"]` 会被 entrypoint 拼坏，直接报 `unknown command`。
+
+            **2. 从 1.x/2.x 升级需先删除 `uiLayout`**
+
+            旧版 `conf.json` 的 `uiLayout` 与 3.8.6 不兼容，前端会抛 `Invalid dock configuration` 卡在 loading。
+            **此问题与补丁无关**，官方原版在根路径下同样复现。
+
+            **3. Docker 部署强制认证**
+
+            未配置 authCode / OIDC 会拒绝启动。反向代理后面可用 `SIYUAN_ACCESS_AUTH_CODE_BYPASS=true`。
 
             ### 使用
 
             ```bash
             docker load -i siyuan-servepath-3.8.6-servepath.1.tar.gz
             docker run -d --name siyuan \
-              -v /path/workspace:/siyuan/workspace \
+              -v /opt/siyuan/workspace:/siyuan/workspace \
+              --memory 384m \
               -e SIYUAN_SERVE_PATH=/siyuan \
               -e SIYUAN_ACCESS_AUTH_CODE_BYPASS=true \
               siyuan-servepath:3.8.6-servepath.1 serve
             ```
 
-            nginx 侧剥掉 `/siyuan/` 前缀即可：
+            nginx 侧只剥前缀：
 
             ```nginx
             location /siyuan/ {
                 proxy_pass http://siyuan:6806/;
                 proxy_http_version 1.1;
-                proxy_set_header Host $host;
                 proxy_set_header Upgrade $http_upgrade;
                 proxy_set_header Connection "upgrade";
                 proxy_buffering off;
             }
             ```
 
-            ### 说明
-            - 前端产物未改动，直接复用官方镜像的 `stage/`
-            - 二进制资源（字体/图片/wasm）原样输出，不影响缓存与 Range 语义
-            - 仅重构内核，AGPL-3.0 许可，与上游一致
+            ### 升级前置检查
+
+            ```bash
+            python3 -c "import json;p='/opt/siyuan/workspace/conf/conf.json';d=json.load(open(p));d.pop('uiLayout',None);json.dump(d,open(p,'w'),ensure_ascii=False,indent=1)"
+            ```
+
+            内存提醒：1.6.3 实测 33MiB，3.8.6 需要 **92MiB**，限制 96m 会 OOM，建议 256~384MB。
+
+            详细说明见仓库 [`SERVEPATH.md`](https://github.com/YH-Wang000/siyuan/blob/feat/serve-path/SERVEPATH.md)。
+
+            ### 许可
+
+            AGPL-3.0，与上游一致。前端产物未改动，复用官方镜像。
           files: |
             siyuan-servepath-*.tar.gz
             sha256.txt
