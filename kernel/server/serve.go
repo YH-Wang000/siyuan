@@ -947,6 +947,9 @@ var servePathRewriteTargets = []string{
 	"/upload",              // UPLOAD_ADDRESS，附件上传
 	"/custom-fonts",        // 自定义字体
 	"/check-auth",          // 会话失效时前端跳转的授权页
+	// service-worker.js 内部缓存的启动资源
+	"/favicon.ico",
+	"/boot-appearance-assets/",
 }
 
 // applyServePath 把前端产物中的绝对路径改写为带子路径前缀的形式。
@@ -967,13 +970,9 @@ func applyServePath(data []byte) []byte {
 	// WebSocket 地址由前端运行时拼接：`${window.location.protocol}//${window.location.host}/ws`
 	s = strings.ReplaceAll(s, "host}/ws", "host}"+prefix+"/ws")
 
-	// Service Worker 在子路径部署下不可用：
-	//   1. 前端注册时显式传 scope:"/"，超出脚本所在目录允许的最大 scope（/siyuan/）；
-	//   2. service-worker.js 内部还硬编码了 /stage、/appearance、/boot-appearance-assets 等根路径缓存键。
-	// SW 只承担启动资源缓存（纯优化），此处直接让注册失败（由前端 catch 静默处理），
-	// 避免 scope 报错与缓存键错位整类问题。
-	s = strings.ReplaceAll(s, "navigator.serviceWorker.register(",
-		"(void 0,function(){return Promise.reject(new Error(\"service worker disabled under subpath\"))})(")
+	// Service Worker 注册时显式传 scope:"/"，超出脚本所在目录允许的最大 scope
+	// （/siyuan/），浏览器会拒绝注册。这里把 scope 收到脚本所在目录，保留启动缓存能力。
+	s = strings.ReplaceAll(s, "scope:\"/\",type:\"classic\"", "scope:\""+prefix+"/\",type:\"classic\"")
 
 	return []byte(s)
 }
@@ -2353,5 +2352,14 @@ func serveFixedStaticFiles(ginServer *gin.Engine) {
 	ginServer.StaticFile("manifest.json", filepath.Join(util.WorkingDir, "stage", "manifest.webmanifest"))
 	ginServer.StaticFile("manifest.webmanifest", filepath.Join(util.WorkingDir, "stage", "manifest.webmanifest"))
 
-	ginServer.StaticFile("service-worker.js", filepath.Join(util.WorkingDir, "stage", "service-worker.js"))
+	// Service Worker 内容里硬编码了 /stage、/appearance、/favicon.ico 等根路径缓存键，
+	// 子路径部署需要同样做前缀注入（不能用 StaticFile，否则原样输出）。
+	ginServer.GET("/service-worker.js", func(c *gin.Context) {
+		data, err := os.ReadFile(filepath.Join(util.WorkingDir, "stage", "service-worker.js"))
+		if err != nil {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Data(http.StatusOK, "application/javascript; charset=utf-8", applyServePath(data))
+	})
 }
