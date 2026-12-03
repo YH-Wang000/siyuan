@@ -942,6 +942,11 @@ var servePathRewriteTargets = []string{
 	// 授权页用字符串拼接构造 WebSocket 地址：host + '/ws?app=siyuan...'
 	"/ws?",
 	"/manifest.webmanifest",
+	// Constants 里的 URL 常量（前端直接赋值给 a.XXX）
+	"/service-worker.js",   // SERVICE_WORKER_PATH，注册失败会卡住启动
+	"/upload",              // UPLOAD_ADDRESS，附件上传
+	"/custom-fonts",        // 自定义字体
+	"/check-auth",          // 会话失效时前端跳转的授权页
 }
 
 // applyServePath 把前端产物中的绝对路径改写为带子路径前缀的形式。
