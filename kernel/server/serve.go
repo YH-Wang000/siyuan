@@ -1035,6 +1035,10 @@ func serveAuthPage(c *gin.Context) {
 		return
 	}
 	data = buf.Bytes()
+	// 授权页（/check-auth）由本函数独立输出，不经过 serveStage，
+	// 因此这里也要做一次子路径前缀注入。否则页面里的 fetch('/api/system/oidc/start')
+	// 会打到站点根路径（子路径部署时表现为 405，登录失败）。
+	data = applyServePath(data)
 	c.Data(http.StatusOK, "text/html; charset=utf-8", data)
 }
 
