@@ -930,6 +930,8 @@ var servePathRewriteTargets = []string{
 	"/assets/",
 	"/widgets/",
 	"/emojis/",
+	// 编辑器 lute 用 emojiSite:"/emojis"（无尾斜杠）拼表情图片地址
+	"/emojis",
 	"/templates/",
 	"/storage/",
 	"/content/",
@@ -937,6 +939,8 @@ var servePathRewriteTargets = []string{
 	"/plugins/",
 	"/export/",
 	"/ws/",
+	// 授权页用字符串拼接构造 WebSocket 地址：host + '/ws?app=siyuan...'
+	"/ws?",
 	"/manifest.webmanifest",
 }
 
